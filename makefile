@@ -1,11 +1,11 @@
 PYTHON = python3
-CONFIG = config.txt
+CONFIG = map.txt
 
 install:
 	$(PYTHON) -m pip install flake8 mypy
 
 run:
-	$(PYTHON) main.py $(CONFIG)
+	$(PYTHON) main.py (CONFIG)
 
 debug:
 	$(PYTHON) -m pdb main.py $(CONFIG)
