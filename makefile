@@ -15,7 +15,8 @@ clean:
 	rm -rf build dist *.egg-info $(VENV)
 
 lint:
-	flake8 . mypy . --warn-return-any
+	flake8 . 
+	mypy --python-version 3.15 .
 	--warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs
 	--check-untyped-defs
 
