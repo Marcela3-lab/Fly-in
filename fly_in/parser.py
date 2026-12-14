@@ -1,5 +1,5 @@
 from fly_in.graph import Graph
-from fly_in.models import Connection, Zone
+from fly_in.models import Connection, Zone, ZoneType
 
 
 class ParseError(Exception):
@@ -31,10 +31,73 @@ def _parse_nb_drones(text: str, n: int) -> int:
     return _to_positive_int(value, n, "nb_drones")
 
 
+def _split_metadata(value: str, n: int) -> tuple[str, str]:
+    """Separate the main content from optional metadata."""
+    i = value.find("[")
+
+    if i == -1:
+        return value, ""
+
+    if not value.endswith("]"):
+        raise ParseError(n, "unclosed bracket")
+
+    body = value[:i].strip()
+    meta_text = value[i+1:-1].strip()
+
+    return body, meta_text
+
+
+def _parse_metadata(text: str, n: int, kind: str) -> dict[str, str | int]:
+    """
+    Parses metadata text and validates its keys and values.
+
+    Args:
+        text: Metadata string containing key=value pairs.
+        n: Line number associated with the metadata.
+        kind: Metadata type ("zone" or "connection").
+
+    Returns:
+        A dictionary containing the parsed metadata.
+
+    Raises:
+        ParseError: If the metadata format or values are invalid.
+    """
+    valid_keys = {
+        "zone": ["zone", "color", "max_drones"],
+        "connection": ["max_link_capacity"]
+    }
+
+    result: dict[str, str | int] = {}
+
+    for item in text.split():
+        if "=" not in item:
+            raise ParseError(n, "expected key=value")
+
+        key, value = item.split("=", 1)
+
+        if key not in valid_keys[kind]:
+            raise ParseError(n, "unknown key")
+
+        if key in result:
+            raise ParseError(n, "duplicate key")
+
+        if value == "":
+            raise ParseError(n, "empty value")
+
+        if key in ("max_drones", "max_link_capacity"):
+            result[key] = _to_positive_int(value, n, key)
+        else:
+            result[key] = value
+
+    return result
+
+
 def _parse_zone(text: str, n: int, kind: str) -> Zone:
     """Read one zone line and return a Zone."""
     value = text.split(":", 1)[1].strip()
-    parts = value.split()
+    body, meta_text = _split_metadata(value, n)
+    parts = body.split()
+    meta = _parse_metadata(meta_text, n, "zone")
 
     if len(parts) != 3:
         raise ParseError(n, f"invalid {kind} format")
@@ -48,6 +111,7 @@ def _parse_zone(text: str, n: int, kind: str) -> Zone:
         y = int(y_text)
     except ValueError:
         raise ParseError(n, "coordinates must be integers") from None
+
     return Zone(zone_name, x, y)
 
 
