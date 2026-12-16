@@ -111,16 +111,26 @@ def _parse_zone(text: str, n: int, kind: str) -> Zone:
         y = int(y_text)
     except ValueError:
         raise ParseError(n, "coordinates must be integers") from None
+    try:
+        zone_type = ZoneType(str(meta.get("zone", "normal")))
+    except ValueError:
+        raise ParseError(n, f"invalid zone type: {meta['zone']}")
+    color = str(meta["color"]) if "color" in meta else None
 
-    return Zone(zone_name, x, y)
+    max_drones = int(meta.get("max_drones", 1))
+    if kind in ("start_hub", "end_hub"):
+        max_drones = 1
+    return Zone(zone_name, x, y, zone_type, color, max_drones)
 
 
 def _parse_connection(text: str, n: int) -> Connection:
     """Read one connection line and return a Connection."""
     value = text.split(":", 1)[1].strip()
 
-    parts = value.split()
-    connection = parts[0].split("-")
+    body, meta_text = _split_metadata(value, n)
+    connection = body.split("-")
+    meta = _parse_metadata(meta_text, n, "connection")
+    max_capacity = int(meta.get("max_link_capacity", 1))
 
     if len(connection) != 2:
         raise ParseError(n, "invalid connection format")
@@ -130,17 +140,6 @@ def _parse_connection(text: str, n: int) -> Connection:
 
     if not zone1 or not zone2:
         raise ParseError(n, "missing zone name")
-
-    max_capacity = 1
-
-    if len(parts) > 1:
-        attribute = parts[1].strip("[]")
-
-        if not attribute.startswith("max_link_capacity="):
-            raise ParseError(n, "unknown connection attribute")
-        max_capacity = _to_positive_int(
-            attribute.split("=", 1)[1], n, "max_link_capacity"
-        )
 
     return Connection(zone1, zone2, max_capacity)
 

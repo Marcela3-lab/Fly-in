@@ -45,12 +45,12 @@ class Zone:
     """
     def __init__(
             self,
-            name,
-            x,
-            y,
-            zone_type=ZoneType.NORMAL,
-            color=None,
-            max_drones=1
+            name: str,
+            x: int,
+            y: int,
+            zone_type: ZoneType = ZoneType.NORMAL,
+            color: str | None = None,
+            max_drones: int = 1
     ) -> None:
         self.name = name
         self.x = x
@@ -89,12 +89,13 @@ class Connection:
             If the given zone matches zone_b, returns zone_a.
             Raises ValueError if the zone is not part of the connection.
     """
-    def __init__(self, zone_a, zone_b, max_link_capacity=1) -> None:
-        self.zone_a = zone_a
-        self.zone_b = zone_b
-        self.max_link_capacity = max_link_capacity
+    def __init__(self, zone_a: str, zone_b:
+                 str, max_link_capacity: int = 1) -> None:
+        self.zone_a: str = zone_a
+        self.zone_b: str = zone_b
+        self.max_link_capacity: int = max_link_capacity
 
-    def other_end(self, name) -> str:
+    def other_end(self, name: str) -> str:
         if name == self.zone_a:
             return self.zone_b
         elif name == self.zone_b:
