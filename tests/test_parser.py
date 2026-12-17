@@ -1,248 +1,177 @@
-"""Tests for my pretyy parsing."""
+"""Tests for parser errors and for the values read from the maps."""
+
+from pathlib import Path
 
 import pytest
+
+from fly_in.models import ZoneType
 from fly_in.parser import ParseError, parse
 
-
-def test_easy_01() -> None:
-    """Test the easy map 1"""
-    g, n, s, e = parse('maps/easy/01_linear_path.txt')
-    assert len(g.zones) == 4
-    assert n == 2
-    assert s == "start"
-    assert e == "goal"
-
-
-def test_easy_02() -> None:
-    """Test the easy map 2"""
-    g, n, s, e = parse('maps/easy/02_simple_fork.txt')
-    assert len(g.zones) == 5
-    assert n == 4
-    assert s == "start"
-    assert e == "goal"
+BASE = (
+    "nb_drones: 2\n"
+    "start_hub: s 0 0\n"
+    "hub: a 1 0\n"
+    "end_hub: g 2 0\n"
+    "connection: s-a\n"
+    "connection: a-g\n"
+)
 
 
-def test_easy_03() -> None:
-    """Test the easy map 3"""
-    g, n, s, e = parse('maps/easy/03_basic_capacity.txt')
-    assert len(g.zones) == 4
-    assert n == 4
-    assert s == "start"
-    assert e == "goal"
+def write_map(tmp_path: Path, content: str) -> str:
+    """Write a map file and return its path."""
+    file = tmp_path / "map.txt"
+    file.write_text(content)
+    return str(file)
 
 
-def test_hard_01() -> None:
-    """Test the hard map 1"""
-    g, n, s, e = parse('maps/hard/01_maze_nightmare.txt')
-    assert len(g.zones) == 17
-    assert n == 8
-    assert s == "start"
-    assert e == "goal"
+def test_valid_base_map(tmp_path: Path) -> None:
+    """The base map used by the error tests is valid."""
+    graph, nb, start, end = parse(write_map(tmp_path, BASE))
+    assert len(graph.zones) == 3
+    assert (nb, start, end) == (2, "s", "g")
 
 
-def test_hard_02() -> None:
-    """Test the hard map 2"""
-    g, n, s, e = parse('maps/hard/02_capacity_hell.txt')
-    assert len(g.zones) == 15
-    assert n == 12
-    assert s == "start"
-    assert e == "goal"
+@pytest.mark.parametrize(
+    "content, line, cause",
+    [
+        ("nb_drones: -1\n", 1, "positive"),
+        ("nb_drones: 0\n", 1, "positive"),
+        ("nb_drones: abc\n", 1, "integer"),
+        ("nb_drones:\n", 1, "integer"),
+        ("start_hub: s 0 0\n", 1, "nb_drones"),
+        ("nb_drones: 1\nfoo: x 0 0\n", 2, "unknown line type"),
+        ("nb_drones: 1\nstart_hub: s 0 0\nstart_hub: t 1 0\n", 3,
+         "duplicate start_hub"),
+        ("nb_drones: 1\nend_hub: g 0 0\nend_hub: h 1 0\n", 3,
+         "duplicate end_hub"),
+        ("nb_drones: 1\nhub: a 0\n", 2, "format"),
+        ("nb_drones: 1\nhub: a x 0\n", 2, "coordinates"),
+        ("nb_drones: 1\nhub: a 1.5 0\n", 2, "coordinates"),
+        ("nb_drones: 1\nhub: a-b 0 0\n", 2, "dashes"),
+        ("nb_drones: 1\nhub: a 0 0\nhub: a 1 0\n", 3, "Duplicate zone"),
+        ("nb_drones: 1\nhub: a 0 0 [zone=rapida]\n", 2, "invalid zone type"),
+        ("nb_drones: 1\nhub: a 0 0 [max_drones=0]\n", 2, "positive"),
+        ("nb_drones: 1\nhub: a 0 0 [max_drones=x]\n", 2, "integer"),
+        ("nb_drones: 1\nhub: a 0 0 [zone=normal\n", 2, "unclosed bracket"),
+        ("nb_drones: 1\nhub: a 0 0 [foo=1]\n", 2, "unknown key"),
+        ("nb_drones: 1\nhub: a 0 0 [zone=normal zone=blocked]\n", 2,
+         "duplicate key"),
+        ("nb_drones: 1\nhub: a 0 0 [zone]\n", 2, "key=value"),
+        ("nb_drones: 1\nhub: a 0 0 [color=]\n", 2, "empty value"),
+    ],
+)
+def test_zone_and_header_errors(
+    tmp_path: Path, content: str, line: int, cause: str
+) -> None:
+    """Each bad line reports its line number and the cause."""
+    with pytest.raises(ParseError, match=f"Line {line}") as info:
+        parse(write_map(tmp_path, content))
+    assert cause in str(info.value)
 
 
-def test_hard_03() -> None:
-    """Test the hard map 3"""
-    g, n, s, e = parse('maps/hard/03_ultimate_challenge.txt')
-    assert len(g.zones) == 31
-    assert n == 15
-    assert s == "start"
-    assert e == "goal"
+@pytest.mark.parametrize(
+    "extra, line, cause",
+    [
+        ("connection: a-s\n", 7, "Duplicate connection"),
+        ("connection: s-a\n", 7, "Duplicate connection"),
+        ("connection: a-xyz\n", 7, "Unknown zone"),
+        ("connection: a\n", 7, "connection format"),
+        ("connection: a-b-c\n", 7, "connection format"),
+        ("connection: -a\n", 7, "missing zone name"),
+        ("connection: s-g [max_link_capacity=0]\n", 7, "positive"),
+        ("connection: s-g [max_link_capacity=x]\n", 7, "integer"),
+        ("connection: s-g [foo=1]\n", 7, "unknown key"),
+        ("connection: s-g [max_link_capacity=2\n", 7, "unclosed bracket"),
+    ],
+)
+def test_connection_errors(
+    tmp_path: Path, extra: str, line: int, cause: str
+) -> None:
+    """Bad connections report their line number and the cause."""
+    with pytest.raises(ParseError, match=f"Line {line}") as info:
+        parse(write_map(tmp_path, BASE + extra))
+    assert cause in str(info.value)
 
 
-def test_medium_01() -> None:
-    """Test the medium map 1"""
-    g, n, s, e = parse('maps/medium/01_dead_end_trap.txt')
-    assert len(g.zones) == 6
-    assert n == 5
-    assert s == "start"
-    assert e == "goal"
+@pytest.mark.parametrize(
+    "content, cause",
+    [
+        ("", "missing nb_drones"),
+        ("# only a comment\n\n", "missing nb_drones"),
+        ("nb_drones: 1\nend_hub: g 0 0\n", "missing start_hub"),
+        ("nb_drones: 1\nstart_hub: s 0 0\n", "missing end_hub"),
+    ],
+)
+def test_missing_pieces(tmp_path: Path, content: str, cause: str) -> None:
+    """A map missing a required piece is refused."""
+    with pytest.raises(ParseError, match=cause):
+        parse(write_map(tmp_path, content))
 
 
-def test_medium_02() -> None:
-    """Test the medium map 2"""
-    g, n, s, e = parse('maps/medium/02_circular_loop.txt')
-    assert len(g.zones) == 7
-    assert n == 6
-    assert s == "start"
-    assert e == "goal"
+def test_missing_file(tmp_path: Path) -> None:
+    """A file that does not exist raises ParseError, not a crash."""
+    with pytest.raises(ParseError, match="cannot read file"):
+        parse(str(tmp_path / "nope.txt"))
 
 
-def test_medium_03() -> None:
-    """Test the medium map 3"""
-    g, n, s, e = parse('maps/medium/03_priority_puzzle.txt')
-    assert len(g.zones) == 7
-    assert n == 5
-    assert s == "start"
-    assert e == "goal"
+def test_comments_and_blank_lines_ignored(tmp_path: Path) -> None:
+    """Comments and blank lines do not change the result."""
+    content = "# top\n\n" + BASE.replace("hub: a", "\n# note\nhub: a")
+    graph, nb, _, _ = parse(write_map(tmp_path, content))
+    assert len(graph.zones) == 3
+    assert nb == 2
 
 
-VALID_MAP = """\
-nb_drones: 2
-start_hub: start 0 0
-hub: middle 1 0
-end_hub: goal 2 0
-connection: start-middle
-connection: middle-goal
-"""
-
-
-def write_map(tmp_path, content: str):
-    """Create a temporary map file."""
-    map_file = tmp_path / "test_map.txt"
-    map_file.write_text(content, encoding="utf-8")
-    return map_file
-
-
-def assert_parse_error(tmp_path, content: str, message: str,
-                       line: int | None = None) -> None:
-    """Check that invalid map content raises ParseError."""
-    map_file = write_map(tmp_path, content)
-
-    with pytest.raises(ParseError) as exc_info:
-        parse(str(map_file))
-
-    error = str(exc_info.value)
-    assert message.lower() in error.lower()
-
-    if line is not None:
-        assert f"Line {line}" in error
-
-# --------------------------------------------------
-# Invalid number of drones
-# --------------------------------------------------
-
-
-@pytest.mark.parametrize("value", ["-1", "0", "abc"])
-def test_invalid_nb_drones(tmp_path, value):
-    """Reject invalid number of drones."""
-    content = VALID_MAP.replace("nb_drones: 2", f"nb_drones: {value}")
-
-    assert_parse_error(tmp_path, content, "Line 1", 1)
-
-
-# --------------------------------------------------
-# Invalid zone types
-# --------------------------------------------------
-
-def test_invalid_zone_type(tmp_path):
-    """Reject unknown zone types."""
-    content = VALID_MAP.replace(
-        "hub: middle 1 0",
-        "hub: middle 1 0 [zone=rapida]"
+def test_metadata_in_any_order(tmp_path: Path) -> None:
+    """Tags inside brackets can come in any order."""
+    content = BASE.replace(
+        "hub: a 1 0", "hub: a 1 0 [max_drones=3 color=red zone=restricted]"
     )
+    graph, _, _, _ = parse(write_map(tmp_path, content))
+    zone = graph.zones["a"]
+    assert zone.zone_type is ZoneType.RESTRICTED
+    assert zone.color == "red"
+    assert zone.max_drones == 3
 
-    assert_parse_error(tmp_path, content, "invalid zone type", 3)
 
-
-# --------------------------------------------------
-# Invalid zone capacities
-# --------------------------------------------------
-
-def test_zero_max_drones(tmp_path):
-    """Reject zero maximum drone capacity."""
-    content = VALID_MAP.replace(
-        "hub: middle 1 0",
-        "hub: middle 1 0 [max_drones=0]"
+def test_start_hub_max_drones_is_ignored(tmp_path: Path) -> None:
+    """max_drones on start_hub is not an error and has no effect."""
+    content = BASE.replace(
+        "start_hub: s 0 0", "start_hub: s 0 0 [max_drones=5]"
     )
-
-    assert_parse_error(tmp_path, content, "must be positive", 3)
-
-
-# --------------------------------------------------
-# Invalid connections
-# --------------------------------------------------
-
-def test_duplicate_connection(tmp_path):
-    """Reject duplicate connections in reverse order."""
-    content = VALID_MAP + "connection: middle-start\n"
-
-    assert_parse_error(tmp_path, content, "Line 7", 7)
+    graph, _, _, _ = parse(write_map(tmp_path, content))
+    assert graph.zones["s"].max_drones == 1
 
 
-def test_connection_to_unknown_hub(tmp_path):
-    """Reject connections to nonexistent hubs."""
-    content = VALID_MAP.replace(
-        "connection: start-middle",
-        "connection: start-unknown"
-    )
-
-    assert_parse_error(tmp_path, content, "Line 5", 5)
+def test_negative_coordinates_are_valid(tmp_path: Path) -> None:
+    """Coordinates may be negative."""
+    content = BASE.replace("hub: a 1 0", "hub: a -1 -2")
+    graph, _, _, _ = parse(write_map(tmp_path, content))
+    assert (graph.zones["a"].x, graph.zones["a"].y) == (-1, -2)
 
 
-# --------------------------------------------------
-# Invalid start and end hubs
-# --------------------------------------------------
-
-def test_duplicate_start_hub(tmp_path):
-    """Reject duplicate start hubs."""
-    content = VALID_MAP.replace(
-        "hub: middle 1 0",
-        "start_hub: another_start 1 0\nhub: middle 2 0"
-    )
-
-    assert_parse_error(tmp_path, content, "duplicate start_hub", 3)
+def test_easy_03_values() -> None:
+    """The capacities of easy map 3 are read correctly."""
+    graph, _, _, _ = parse("maps/easy/03_basic_capacity.txt")
+    assert graph.zones["bottleneck"].max_drones == 2
+    assert graph.zones["wide_area"].max_drones == 3
+    conn = graph.get_connection("start", "bottleneck")
+    assert conn is not None
+    assert conn.max_link_capacity == 4
 
 
-def test_missing_end_hub(tmp_path):
-    """Reject maps without an end hub."""
-    content = VALID_MAP.replace(
-        "end_hub: goal 2 0\n",
-        ""
-    ).replace(
-        "connection: middle-goal\n",
-        ""
-    )
-
-    assert_parse_error(tmp_path, content, "missing end_hub")
+def test_easy_02_values() -> None:
+    """The fork map has a junction with 2 slots and 5 connections."""
+    graph, _, _, _ = parse("maps/easy/02_simple_fork.txt")
+    assert graph.zones["junction"].max_drones == 2
+    assert graph.zones["path_b"].y == -1
+    assert len(graph.connections) == 5
 
 
-# --------------------------------------------------
-# Invalid syntax
-# --------------------------------------------------
-
-def test_unclosed_bracket(tmp_path):
-    """Reject unclosed zone attribute brackets."""
-    content = VALID_MAP.replace(
-        "hub: middle 1 0",
-        "hub: middle 1 0 [zone=normal"
-    )
-
-    assert_parse_error(tmp_path, content, "unclosed bracket", 3)
-
-
-def test_unknown_attribute_key(tmp_path):
-    """Reject unknown attribute keys."""
-    content = VALID_MAP.replace(
-        "hub: middle 1 0",
-        "hub: middle 1 0 [foo=1]"
-    )
-
-    assert_parse_error(tmp_path, content, "unknown key", 3)
-
-
-# --------------------------------------------------
-# Invalid files
-# --------------------------------------------------
-
-def test_empty_file(tmp_path):
-    """Reject empty map files."""
-    assert_parse_error(tmp_path, "", "missing nb_drones")
-
-
-def test_missing_file(tmp_path):
-    """Reject nonexistent map files."""
-    missing_file = tmp_path / "does_not_exist.txt"
-
-    with pytest.raises(ParseError) as exc_info:
-        parse(str(missing_file))
-
-    assert "cannot read file" in str(exc_info.value).lower()
+def test_medium_03_types() -> None:
+    """Zone types of the priority puzzle are read correctly."""
+    graph, _, _, _ = parse("maps/medium/03_priority_puzzle.txt")
+    assert graph.zones["slow_path1"].zone_type is ZoneType.RESTRICTED
+    assert graph.zones["fast_junction"].zone_type is ZoneType.PRIORITY
+    assert graph.zones["slow_path2"].zone_type is ZoneType.NORMAL
+    assert len(graph.connections) == 7

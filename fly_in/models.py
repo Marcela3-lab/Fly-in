@@ -68,6 +68,10 @@ class Zone:
     def is_blocked(self) -> bool:
         return self.zone_type == ZoneType.BLOCKED
 
+    def is_priority(self) -> bool:
+        """Return True if this zone is a priority zone."""
+        return self.zone_type == ZoneType.PRIORITY
+
 
 class Connection:
     """
